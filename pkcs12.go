@@ -423,6 +423,8 @@ func convertAttribute(attribute *pkcs12Attribute) (key, value string, err error)
 // assumes that there is only one certificate and only one private key in the
 // pfxData.  Since PKCS#12 files often contain more than one certificate, you
 // probably want to use [DecodeChain] instead.
+//
+// See [DecodeChain] for the supported private key types.
 func Decode(pfxData []byte, password string) (privateKey interface{}, certificate *x509.Certificate, err error) {
 	var caCerts []*x509.Certificate
 	privateKey, certificate, caCerts, err = DecodeChain(pfxData, password)
@@ -437,6 +439,12 @@ func Decode(pfxData []byte, password string) (privateKey interface{}, certificat
 // and only one private key in the pfxData.  The first certificate is assumed to
 // be the leaf certificate, and subsequent certificates, if any, are assumed to
 // comprise the CA certificate chain.
+//
+// The private key is parsed as [x509.ParsePKCS8PrivateKey] does.  When built
+// with Go 1.27 or later, ML-DSA private keys are also accepted in the format
+// that contains both the seed and the expanded key, which is what OpenSSL
+// writes by default; the key is reconstructed from the seed.  ML-DSA private
+// keys that contain only the expanded key are not supported.
 func DecodeChain(pfxData []byte, password string) (privateKey interface{}, certificate *x509.Certificate, caCerts []*x509.Certificate, err error) {
 	encodedPassword, err := bmpStringZeroTerminated(password)
 	if err != nil {
@@ -475,8 +483,8 @@ func DecodeChain(pfxData []byte, password string) (privateKey interface{}, certi
 				return nil, nil, nil, err
 			}
 
-			if privateKey, err = x509.ParsePKCS8PrivateKey(bag.Value.Bytes); err != nil {
-				return nil, nil, nil, err
+			if privateKey, err = parsePKCS8PrivateKey(bag.Value.Bytes); err != nil {
+				return nil, nil, nil, errors.New("pkcs12: error parsing PKCS#8 private key: " + err.Error())
 			}
 		case bag.Id.Equal(oidPKCS8ShroundedKeyBag):
 			if privateKey != nil {
